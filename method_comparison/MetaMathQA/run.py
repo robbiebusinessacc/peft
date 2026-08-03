@@ -162,6 +162,7 @@ def train(
     is_adalora: bool,
     init_kv_cache_prefix: Optional[str],
     is_adamss: bool,
+    uses_kasa: bool,
 ) -> TrainResult:
     accelerator_memory_allocated_log = []
     accelerator_memory_reserved_log = []
@@ -275,6 +276,9 @@ def train(
             with autocast_ctx():
                 outputs = model(**batch, num_items_in_batch=num_items_in_batch)
                 loss = outputs.loss
+                if uses_kasa:
+                    # KaSA is trained with an auxiliary regularization loss, see the KasaConfig docstring
+                    loss = loss + model._get_kasa_loss()
             grad_scaler.scale(loss).backward()
             if grad_norm_clip:
                 grad_scaler.unscale_(optimizer)
@@ -483,6 +487,7 @@ def main(*, path_experiment: str, experiment_name: str, clean: bool, bucket_name
         is_adalora=isinstance(peft_config, AdaLoraConfig),
         init_kv_cache_prefix=train_config.init_kv_cache_prefix,
         is_adamss=isinstance(peft_config, AdamssConfig),
+        uses_kasa=getattr(peft_config, "kasa_config", None) is not None,
     )
 
     if train_result.status == TrainStatus.FAILED:

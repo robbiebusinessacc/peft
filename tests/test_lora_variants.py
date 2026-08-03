@@ -455,9 +455,9 @@ class TestKasaRegularization:
                     module.lora_diag["default"].copy_(torch.arange(1.0, 5.0))  # [1,2,3,4]
 
         expected_per_layer = beta * (1.0**2 + 2.0**2 + 3.0**2 + 4.0**2)  # = beta * 30
-        expected = 2 * expected_per_layer  # two layers
+        # The loss is averaged over the contributing layers; both layers have identical lora_diag values here.
         loss = model._get_kasa_loss()
-        assert pytest.approx(loss.item(), rel=1e-5) == expected
+        assert pytest.approx(loss.item(), rel=1e-5) == expected_per_layer
 
     def test_kasa_orthogonal_reg_zero_for_orthonormal_factors(self):
         # L3 = ||B^T B - I|| + ||A A^T - I|| must be ~0 when A and B have orthonormal rows/cols, and > 0 otherwise.

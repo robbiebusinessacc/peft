@@ -1037,7 +1037,7 @@ class LoraModel(BaseTuner):
 
     def _get_kasa_loss(self, adapter_names: Optional[Union[str, list[str]]] = None) -> torch.Tensor | float:
         """
-        Compute the KaSA auxiliary regularization loss summed over all KaSA-adapted layers.
+        Compute the KaSA auxiliary regularization loss averaged over all KaSA-adapted layers.
 
         The KaSA paper (https://huggingface.co/papers/2412.06071) optimizes the task loss together with two auxiliary
         terms (Eq. 9-12): an L2 penalty on the learnable singular values `sum(lora_diag ** 2)` (weighted by `beta`) and
@@ -1060,7 +1060,7 @@ class LoraModel(BaseTuner):
                 currently active adapters (`self.active_adapters`) are used.
 
         Returns:
-            The summed regularization loss as a tensor (or `0.0` if no KaSA layers match).
+            The per-layer-averaged regularization loss as a tensor (or `0.0` if no KaSA layers match).
         """
         from .variants import _kasa_layer_regularization_loss
 
@@ -1070,6 +1070,7 @@ class LoraModel(BaseTuner):
             adapter_names = [adapter_names]
 
         total: torch.Tensor | float = 0.0
+        num_kasa_layers = 0
         for module in self.modules():
             if not isinstance(module, LoraLayer):
                 continue
@@ -1084,8 +1085,14 @@ class LoraModel(BaseTuner):
                     module, adapter_name=adapter_name, beta=kasa_config.beta, gamma=kasa_config.gamma
                 )
                 total = total + layer_loss
+                num_kasa_layers += 1
 
-        return total
+        if num_kasa_layers == 0:
+            return 0.0
+        # Average over the contributing layers, matching the reference implementation
+        # (https://github.com/juyongjiang/KaSA) and the behavior of _get_monteclora_loss. Without this, the effective
+        # regularization strength would grow with the number of adapted layers.
+        return total / num_kasa_layers
 
     def _add_modules_to_save_to_tie(self, peft_config: LoraConfig, tied_weight_keys: list[str]):
         """

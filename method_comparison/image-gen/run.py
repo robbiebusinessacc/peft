@@ -244,6 +244,7 @@ def train(
     train_config: TrainConfig,
     accelerator_memory_init: int,
     is_adalora: bool,
+    uses_kasa: bool,
     print_verbose: Callable[..., None],
 ) -> TrainResult:
     accelerator_memory_allocated_log = []
@@ -380,6 +381,9 @@ def train(
                     (weighting.float() * (model_pred.float() - target.float()) ** 2).reshape(target.shape[0], -1), 1
                 )
                 loss = loss.mean()
+                if uses_kasa:
+                    # KaSA is trained with an auxiliary regularization loss, see the KasaConfig docstring
+                    loss = loss + transformer._get_kasa_loss()
 
             grad_scaler.scale(loss).backward()
             if train_config.grad_norm_clip:
@@ -593,6 +597,7 @@ def main(*, path_experiment: str, experiment_name: str, clean: bool, bucket_name
         train_config=train_config,
         accelerator_memory_init=accelerator_memory_init,
         is_adalora=peft_config is not None and peft_config.peft_type == "ADALORA",
+        uses_kasa=getattr(peft_config, "kasa_config", None) is not None,
         print_verbose=print_verbose,
     )
 
